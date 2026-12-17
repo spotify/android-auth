@@ -33,10 +33,10 @@ jobs:
         run: chmod +x gradlew
 
       - name: Generate Auth Documentation
-        run: ./gradlew auth-lib:authReleaseDokka
+        run: ./gradlew auth-lib:dokkaGeneratePublicationHtml -PdokkaFlavor=auth
 
       - name: Generate Store Documentation
-        run: ./gradlew auth-lib:storeReleaseDokka
+        run: ./gradlew auth-lib:dokkaGeneratePublicationHtml -PdokkaFlavor=store
 
       - name: Prepare gh-pages directory structure
         run: |

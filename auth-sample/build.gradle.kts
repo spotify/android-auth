@@ -21,13 +21,11 @@
 
 plugins {
     id("com.android.application")
-    id("kotlin-android")
-    id("kotlin-parcelize")
 }
 
 android {
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     signingConfigs {
         getByName("debug") {
@@ -41,7 +39,7 @@ android {
     defaultConfig {
         applicationId = "com.spotify.sdk.android.authentication.sample"
         minSdk = 21
-        targetSdk = 35
+        targetSdk = 37
         versionCode = 1
         versionName = "1.0"
 
@@ -58,7 +56,7 @@ android {
         }
         getByName("release") {
             isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 
@@ -67,17 +65,10 @@ android {
         targetCompatibility = JavaVersion.VERSION_1_8
     }
 
-    kotlinOptions {
-        jvmTarget = "1.8"
-    }
-
     lint {
         lintConfig = file("${project.rootDir}/config/lint.xml")
         quiet = false
         warningsAsErrors = false
-        textReport = true
-        textOutput = file("stdout")
-        xmlReport = false
     }
 
     namespace = "com.spotify.sdk.android.authentication.sample"
@@ -88,7 +79,7 @@ dependencies {
 //    implementation("com.spotify.android:auth:3.1.0")
 
     implementation("androidx.browser:browser:1.4.0")
-    implementation("androidx.appcompat:appcompat:1.1.0")
-    implementation("com.google.android.material:material:1.0.0")
+    implementation("androidx.appcompat:appcompat:1.7.0")
+    implementation("com.google.android.material:material:1.12.0")
     implementation("com.squareup.okhttp3:okhttp:4.9.3")
 }
