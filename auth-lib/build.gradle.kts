@@ -21,13 +21,10 @@
 
 import java.util.Properties
 import java.io.FileInputStream
-import com.android.build.gradle.internal.api.BaseVariantOutputImpl
-import org.jetbrains.dokka.gradle.DokkaTask
 
 plugins {
     id("com.android.library")
-    id("kotlin-android")
-    id("kotlin-parcelize")
+    id("org.jetbrains.kotlin.plugin.parcelize")
     id("checkstyle")
     id("maven-publish")
     id("signing")
@@ -39,9 +36,13 @@ version = "5.0.0"
 
 val archivesBaseName = "auth"
 
+// Dokka generates one publication per build; per-flavor javadoc is selected
+// with -PdokkaFlavor=auth (default) or -PdokkaFlavor=store.
+val dokkaFlavor = providers.gradleProperty("dokkaFlavor").orElse("auth")
+
 android {
-    compileSdk = 35
-    buildToolsVersion = "35.0.0"
+    compileSdk = 37
+    buildToolsVersion = "37.0.0"
 
     buildFeatures {
         buildConfig = true
@@ -49,14 +50,20 @@ android {
 
     defaultConfig {
         minSdk = 21
-        targetSdk = 35
         buildConfigField("String", "LIB_VERSION_NAME", "\"${project.version}\"")
+
+        // AGP 9 defaults the published AAR's minCompileSdk to this library's
+        // compileSdk, which would force every consumer onto compileSdk 37.
+        // Keep the metadata equivalent to what AGP 8 published (minSdk).
+        aarMetadata {
+            minCompileSdk = 21
+        }
     }
 
     buildTypes {
         getByName("release") {
             isMinifyEnabled = false
-            proguardFiles(getDefaultProguardFile("proguard-android.txt"))
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
         }
     }
 
@@ -72,32 +79,15 @@ android {
         }
     }
 
-    libraryVariants.configureEach {
-        outputs.configureEach {
-            // Rename auth-auth-[buildtype].aar to auth-[buildtype].aar
-            if (name.startsWith("auth")) {
-                (this as com.android.build.gradle.internal.api.BaseVariantOutputImpl).outputFileName =
-                    "auth-${buildType.name}.aar"
-            }
-        }
-    }
-
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_1_8
         targetCompatibility = JavaVersion.VERSION_1_8
-    }
-
-    kotlinOptions {
-        jvmTarget = "1.8"
     }
 
     lint {
         lintConfig = file("${project.rootDir}/config/lint.xml")
         quiet = false
         warningsAsErrors = false
-        textReport = true
-        textOutput = file("stdout")
-        xmlReport = false
     }
 
     testOptions {
@@ -106,7 +96,26 @@ android {
         }
     }
 
+    // AGP 9 only creates software components for variants declared here.
+    publishing {
+        singleVariant("authRelease")
+        singleVariant("storeRelease")
+    }
+
     namespace = "com.spotify.sdk.android.auth"
+}
+
+dokka {
+    dokkaPublications.html {
+        outputDirectory.set(
+            rootProject.file(if (dokkaFlavor.get() == "store") "docs-store" else "docs")
+        )
+        failOnWarning.set(false)
+    }
+    // Document only the selected flavor's release variant (main + flavor sources).
+    dokkaSourceSets.configureEach {
+        suppress.set(name != "${dokkaFlavor.get()}Release")
+    }
 }
 
 val kotlinVersion = rootProject.extra["kotlin_version"] as String
@@ -117,7 +126,7 @@ dependencies {
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.mockito:mockito-core:2.28.2")
-    testImplementation("org.robolectric:robolectric:4.14.1")
+    testImplementation("org.robolectric:robolectric:4.18")
 }
 
 /*
@@ -163,6 +172,9 @@ fun getSigningVariables() {
  * Publishing is done through ossrh and can onky be done by people with access.
  * reach out to the foss channel to get access.
  * https://central.sonatype.org/publish/publish-portal-ossrh-staging-api/
+ *
+ * The javadoc jars are flavor-specific: build/publish each flavor in its own
+ * invocation, e.g. ./gradlew publishAuthReleasePublication... -PdokkaFlavor=auth
  */
 afterEvaluate {
     publishing {
@@ -179,77 +191,33 @@ afterEvaluate {
             }
         }
 
-        android.libraryVariants.configureEach {
-            if (buildType.name == "debug") return@configureEach
+        publications {
+            listOf("auth", "store").forEach { flavor ->
+                val flavored = flavor != "auth"
+                val variantName = flavor + "Release"
+                val javaDocDir = if (flavored) rootProject.file("docs-store") else rootProject.file("docs")
 
-            val variant = this
-            val flavored = variant.flavorName != "auth"
-
-            val javaDocDir = if (flavored) {
-                "../docs-${variant.flavorName}/"
-            } else {
-                "../docs/"
-            }
-
-            val dokkaTaskName = "${variant.name}Dokka"
-            if (tasks.findByName(dokkaTaskName) == null) {
-                tasks.register(dokkaTaskName, DokkaTask::class.java) {
-                    description = "Generates Dokka documentation for ${variant.name}."
-
-                    // Dokka 1.x NPEs on androidTest source sets with AGP 8.7+.
-                    // Clear auto-discovered sets and register only this variant.
-                    @Suppress("DEPRECATION")
-                    dokkaSourceSets.clear()
-                    dokkaSourceSets.register(variant.name) {
-                        // Include both Kotlin and Java sources
-                        variant.sourceSets.flatMap {
-                            it.javaDirectories + it.kotlinDirectories
-                        }.forEach { sourceDir ->
-                            if (sourceDir.exists()) {
-                                sourceRoots.from(sourceDir)
-                            }
-                        }
-
-                        // Configure classpath
-                        classpath.from(variant.javaCompileProvider.get().classpath)
-                        classpath.from(project.files(android.bootClasspath.joinToString(File.pathSeparator)))
-
-                        // External documentation links
-                        externalDocumentationLink {
-                            url.set(uri("https://docs.oracle.com/javase/8/docs/api/").toURL())
-                        }
-                        externalDocumentationLink {
-                            url.set(uri("https://developer.android.com/reference/").toURL())
-                        }
-
-                        // Suppress warnings for undocumented code (optional)
-                        suppressInheritedMembers.set(false)
-                    }
-
-                    // Output directory
-                    outputDirectory.set(file(javaDocDir))
-
-                    // Fail on warning (set to false during migration)
-                    failOnWarning.set(false)
-                }
-            }
-
-            val dokkaJarTaskName = "${variant.name}DokkaJar"
-            if (tasks.findByName(dokkaJarTaskName) == null) {
-                tasks.register(dokkaJarTaskName, org.gradle.jvm.tasks.Jar::class.java) {
-                    dependsOn(dokkaTaskName)
-                    archiveAppendix.set(variant.flavorName)
+                val dokkaJarTaskName = "${variantName}DokkaJar"
+                val dokkaJar = tasks.register<Jar>(dokkaJarTaskName) {
+                    dependsOn("dokkaGeneratePublicationHtml")
+                    archiveAppendix.set(flavor)
                     archiveClassifier.set("javadoc")
-                    from(file(javaDocDir))
+                    from(javaDocDir)
+                    // Fail loudly instead of silently shipping the other flavor's javadoc.
+                    inputs.property("dokkaFlavor", dokkaFlavor)
+                    doFirst {
+                        val selected = dokkaFlavor.get()
+                        if (selected != flavor) {
+                            throw GradleException(
+                                "Javadoc jar for flavor '$flavor' requires -PdokkaFlavor=$flavor, but '$selected' is selected."
+                            )
+                        }
+                    }
                 }
-            }
 
-            val dokkaJar = tasks.named(dokkaJarTaskName)
-
-            publications {
-                create<MavenPublication>("${variant.flavorName}Release") {
-                    from(components["${variant.flavorName}Release"])
-                    val suffix = if (flavored) "-${variant.flavorName}" else ""
+                create<MavenPublication>(variantName) {
+                    from(components[variantName])
+                    val suffix = if (flavored) "-$flavor" else ""
                     artifact(dokkaJar)
                     groupId = project.group.toString()
                     version = project.version.toString()
@@ -257,7 +225,7 @@ afterEvaluate {
 
                     pom {
                         name.set(project.group.toString() + ":" + archivesBaseName + suffix)
-                        val descriptionSuffix = if (variant.flavorName == "store") {
+                        val descriptionSuffix = if (flavor == "store") {
                             " with the Play Store Fallback"
                         } else {
                             ""

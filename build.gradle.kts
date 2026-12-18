@@ -20,16 +20,16 @@
  */
 
 buildscript {
-    val kotlinVersion = "1.9.22"
+    val kotlinVersion = "2.4.21"
     extra["kotlin_version"] = kotlinVersion
     repositories {
         mavenCentral()
         google()
     }
     dependencies {
-        classpath("com.android.tools.build:gradle:8.7.3")
+        classpath("com.android.tools.build:gradle:9.4.0")
         classpath("org.jetbrains.kotlin:kotlin-gradle-plugin:$kotlinVersion")
-        classpath("org.jetbrains.dokka:dokka-gradle-plugin:1.9.20")
+        classpath("org.jetbrains.dokka:dokka-gradle-plugin:2.3.1")
     }
 }
 
